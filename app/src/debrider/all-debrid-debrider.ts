@@ -72,13 +72,14 @@ export default class AllDebridDebrider implements DebriderInterface {
         return torrentId
     }
 
-    private filterLinks (links: MagnetType[]): string[] {
-        if (this.authorizedExtensions === null) {
-            return links.map(data => data.link)
+    private filterLinks (links: MagnetType[]): MagnetType[] {
+        // If no extensions are specified, return all links
+        if (this.authorizedExtensions === null || this.authorizedExtensions.length === 0 || (this.authorizedExtensions.length === 1 && this.authorizedExtensions[0] === '')) {
+            return links
         } else {
             return links.filter(data => {
                 return data.filename.match(new RegExp('\\.(' + this.authorizedExtensions.join('|') + ')$'))
-            }).map(data => data.link)
+            })
         }
     }
 
@@ -87,21 +88,37 @@ export default class AllDebridDebrider implements DebriderInterface {
             const magnetId = await this.putTorrent(torrent);
 
             let torrentLinks: MagnetType[]|null = null;
+            let attempts = 0;
 
-            while (null === torrentLinks) {
+            while (null === torrentLinks && attempts < 300) {  // Max 5 minutes (300 * 1000ms)
                 torrentLinks = await this.client.getTorrentLinks(magnetId);
+                attempts++;
 
-                await new Promise(resolve => setTimeout(resolve, 1000));
+                if (null === torrentLinks) {
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                }
             }
 
-            const links: string[] = this.filterLinks(torrentLinks);
+            if (null === torrentLinks) {
+                resolve(new FileList());  // Return empty list
+                return;
+            }
+
+            const filteredLinks = this.filterLinks(torrentLinks);
 
             const files = new FileList();
 
-            for (const link of links) {
-                const unlockFile: UnlockFile = await this.client.getUnlockFile(link);
-
-                files.add(new File(unlockFile.link, unlockFile.filename));
+            for (const magnetType of filteredLinks) {
+                try {
+                    const unlockFile: UnlockFile = await this.client.getUnlockFile(magnetType.link);
+                    if (!unlockFile) {
+                        continue;
+                    }
+                    // Use the original filename with path structure, but the unlocked link
+                    files.add(new File(unlockFile.link, magnetType.filename));
+                } catch (error) {
+                    // Silently skip failed unlocks
+                }
             }
 
             this.magnetMapping[torrent.uuid] = magnetId;

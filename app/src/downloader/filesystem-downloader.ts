@@ -61,6 +61,14 @@ export default class FilesystemDownloader implements DownloaderInterface {
 
         eventEmitter.emit(DownloadEvent.START_DOWNLOAD);
 
+        // Create directory structure if filename contains path separators
+        const filePath = this.downloadFolder + '/' + file.filename;
+        const fileDir = filePath.substring(0, filePath.lastIndexOf('/'));
+        
+        if (!fs.existsSync(fileDir)) {
+            fs.mkdirSync(fileDir, { recursive: true });
+        }
+
         const downloadProcess = progress(request(file.link))
             .on('progress', (progress: {percent: number}) => {
                 eventEmitter.emit(DownloadEvent.PROGRESS, Math.round(progress.percent * 10000) / 100)
@@ -72,7 +80,7 @@ export default class FilesystemDownloader implements DownloaderInterface {
             .on('error', (error: Error) => {
                 eventEmitter.emit(DownloadEvent.ERROR, error)
             })
-            .pipe(fs.createWriteStream(this.downloadFolder + '/' + file.filename))
+            .pipe(fs.createWriteStream(filePath))
 
         this.downloadProcess[processId] = downloadProcess;
     }
