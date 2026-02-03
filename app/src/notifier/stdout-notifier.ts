@@ -35,7 +35,7 @@ export default class StdoutNotifier implements NotifierInterface {
         console.log(`The file "${downloadFile.file.filename}" has been downloaded on your server`)
     }
 
-    notifyOnTorrentDone(file: Torrent): void {
+    notifyOnTorrentDone(file: Torrent, files: FileList): void {
         console.log(`The torrent "${file.name}" has been downloaded on your server`)
     }
 

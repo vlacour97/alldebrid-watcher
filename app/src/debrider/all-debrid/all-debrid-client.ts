@@ -131,13 +131,31 @@ export default class AllDebridClient {
         const magnets = response.data.data.magnets
 
         if (magnets.statusCode === 4 && magnets.files) {
-            return magnets.files.map(
-                file => ({
+            // Flatten the file structure - extract files from directories, preserving paths
+            const extractFiles = (files: any[], basePath: string = ''): MagnetType[] => {
+                const result: MagnetType[] = [];
+                
+                for (const file of files) {
+                    const currentPath = basePath ? `${basePath}/${file.n}` : file.n;
+                    
+                    // If it has a link (l), it's a downloadable file
+                    if (file.l) {
+                        result.push({
                             link: file.l,
-                            filename: file.n,
-                            size: file.s
-                        })
-            )
+                            filename: currentPath,  // Use full path as filename
+                            size: file.s || 0
+                        });
+                    }
+                    // If it has entries (e), it's a directory - recurse into it
+                    if (file.e && Array.isArray(file.e)) {
+                        result.push(...extractFiles(file.e, currentPath));
+                    }
+                }
+                
+                return result;
+            };
+            
+            return extractFiles(magnets.files);
         }
 
         return null
