@@ -33,8 +33,8 @@ export default class DownloaderStrategy implements DownloaderInterface {
         this.downloaderContainer.get(this.downloaderType).initialize()
     }
 
-    getDownloadFile(file: File): DownloadFile {
-        return this.downloaderContainer.get(this.downloaderType).getDownloadFile(file);
+    getDownloadFile(file: File, directory: string|null = null): DownloadFile {
+        return this.downloaderContainer.get(this.downloaderType).getDownloadFile(file, directory);
     }
 
     close(): void {

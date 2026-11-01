@@ -8,6 +8,6 @@ export enum DownloaderType {
 
 export default interface DownloaderInterface {
     initialize(): void
-    getDownloadFile(file: File): DownloadFile
+    getDownloadFile(file: File, directory?: string|null): DownloadFile
     close(): void
 }

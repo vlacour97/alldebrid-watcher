@@ -1,14 +1,15 @@
-FROM node:19-alpine
-
-RUN npm install ts-node -g
+FROM node:24-alpine
 
 COPY . /app
 
 WORKDIR /app
 
-RUN npm install
+RUN npm ci --omit=dev
 RUN mkdir /torrents /downloads
+
+# qBittorrent API of the qbittorrent watcher
+EXPOSE 8080
 
 ENV PATH /app/node_modules/.bin:$PATH
 
-CMD ["yarn", "start"]
+CMD ["npm", "start"]

@@ -5,10 +5,14 @@ import File from "../../src/file/file";
 import {mock} from "jest-mock-extended";
 import {DownloadEvent} from "../../src/file/download-file";
 import {WriteStream} from "fs";
+import axios from "axios";
+import path from "path";
+import {PassThrough} from "stream";
+import {pipeline} from "stream/promises";
 
 jest.mock('fs');
-jest.mock('request-progress');
-jest.mock('request');
+jest.mock('axios');
+jest.mock('stream/promises');
 jest.mock('events');
 describe(FilesystemDownloader.name, () => {
     let downloader: FilesystemDownloader;
@@ -30,34 +34,25 @@ describe(FilesystemDownloader.name, () => {
 
     test('getDownloadFile', async () => {
         const mockedFs = fs as jest.Mocked<typeof fs>;
+        const mockedPipeline = pipeline as jest.MockedFunction<typeof pipeline>;
+        const mockedAxios = axios as jest.Mocked<typeof axios>;
         const mockedWriteStream = mock<WriteStream>()
-        const mockedError = mock<Error>()
+        const mockedError = new Error('download error')
+        const stream1 = new PassThrough()
+        const stream2 = new PassThrough()
 
-        const progressResponse = {
-            on: jest.fn(),
-            pipe: jest.fn()
-        };
-        progressResponse.on.mockImplementation( (eventName, callable: (param?: any) => void) => {
-            switch (eventName) {
-                case 'progress':
-                    callable({
-                        percent: .5
-                    });
-                    break;
-                case 'end':
-                    setTimeout(callable, 500);
-                    break;
-                case 'error':
-                    callable(mockedError);
-                    break;
-            }
-
-            return progressResponse
-        })
         mockedFs.createWriteStream.mockReturnValue(mockedWriteStream);
-
-        const mockedProgress = require('request-progress');
-        mockedProgress.mockImplementation(() => progressResponse)
+        mockedAxios.get
+            // @ts-ignore
+            .mockResolvedValueOnce({headers: {'content-length': '4'}, data: stream1})
+            // @ts-ignore
+            .mockResolvedValueOnce({headers: {}, data: stream2})
+        mockedPipeline
+            .mockImplementationOnce(async () => {
+                stream1.emit('data', Buffer.from('ab'))
+                await new Promise((resolve) => setTimeout(resolve, 500))
+            })
+            .mockRejectedValueOnce(mockedError)
 
         const file1: File = mock<File>();
         const file2: File = mock<File>();
@@ -65,7 +60,11 @@ describe(FilesystemDownloader.name, () => {
         // @ts-ignore
         file1.filename = 'filename1'
         // @ts-ignore
-        file2.filename = 'filename2'
+        file1.link = 'http://example.com/1'
+        // @ts-ignore
+        file2.filename = '../../etc/filename2'
+        // @ts-ignore
+        file2.link = 'http://example.com/2'
 
         const downloadFile1 = downloader.getDownloadFile(file1)
         const downloadFile2 = downloader.getDownloadFile(file2)
@@ -81,33 +80,63 @@ describe(FilesystemDownloader.name, () => {
 
         await new Promise((resolve) => setTimeout(resolve, 2000))
 
-        expect(progressResponse.on).toHaveBeenNthCalledWith(1, 'progress', expect.any(Function))
-        expect(progressResponse.on).toHaveBeenNthCalledWith(2, 'end', expect.any(Function))
-        expect(progressResponse.on).toHaveBeenNthCalledWith(3, 'error', expect.any(Function))
-        expect(progressResponse.on).toHaveBeenNthCalledWith(4, 'progress', expect.any(Function))
-        expect(progressResponse.on).toHaveBeenNthCalledWith(5, 'end', expect.any(Function))
-        expect(progressResponse.on).toHaveBeenNthCalledWith(6, 'error', expect.any(Function))
-        expect(progressResponse.pipe).toHaveBeenCalledWith(mockedWriteStream);
-
-        expect(mockedFs.createWriteStream).toHaveBeenNthCalledWith(1, 'downloadFolder/filename1')
-        expect(mockedFs.createWriteStream).toHaveBeenNthCalledWith(2, 'downloadFolder/filename2')
+        expect(mockedAxios.get).toHaveBeenNthCalledWith(1, 'http://example.com/1', {responseType: 'stream'})
+        expect(mockedAxios.get).toHaveBeenNthCalledWith(2, 'http://example.com/2', {responseType: 'stream'})
+        expect(mockedFs.createWriteStream).toHaveBeenNthCalledWith(1, path.join('downloadFolder', 'filename1'))
+        expect(mockedFs.createWriteStream).toHaveBeenNthCalledWith(2, path.join('downloadFolder', 'filename2'))
 
         // @ts-ignore
         expect(mockedEventEmitter1.emit).toHaveBeenNthCalledWith(1, DownloadEvent.START_DOWNLOAD)
         // @ts-ignore
         expect(mockedEventEmitter1.emit).toHaveBeenNthCalledWith(2, DownloadEvent.PROGRESS, 50)
         // @ts-ignore
-        expect(mockedEventEmitter1.emit).toHaveBeenNthCalledWith(3, DownloadEvent.ERROR, mockedError)
-        // @ts-ignore
-        expect(mockedEventEmitter1.emit).toHaveBeenNthCalledWith(4, DownloadEvent.DONE)
+        expect(mockedEventEmitter1.emit).toHaveBeenNthCalledWith(3, DownloadEvent.DONE)
         // @ts-ignore
         expect(mockedEventEmitter2.emit).toHaveBeenNthCalledWith(1, DownloadEvent.START_DOWNLOAD)
         // @ts-ignore
-        expect(mockedEventEmitter2.emit).toHaveBeenNthCalledWith(2, DownloadEvent.PROGRESS, 50)
+        expect(mockedEventEmitter2.emit).toHaveBeenNthCalledWith(2, DownloadEvent.ERROR, mockedError)
         // @ts-ignore
-        expect(mockedEventEmitter2.emit).toHaveBeenNthCalledWith(3, DownloadEvent.ERROR, mockedError)
+        expect(downloader.downloadProcess).toEqual({})
+    })
+
+    test('getDownloadFile in a directory', async () => {
+        const mockedFs = fs as jest.Mocked<typeof fs>;
+        const mockedPipeline = pipeline as jest.MockedFunction<typeof pipeline>;
+        const mockedAxios = axios as jest.Mocked<typeof axios>;
+        const file: File = mock<File>();
+
         // @ts-ignore
-        expect(mockedEventEmitter2.emit).toHaveBeenNthCalledWith(4, DownloadEvent.DONE)
+        file.filename = 'movie.mkv'
+        // @ts-ignore
+        file.link = 'http://example.com/1'
+        mockedFs.createWriteStream.mockReturnValue(mock<WriteStream>());
+        // @ts-ignore
+        mockedAxios.get.mockResolvedValueOnce({headers: {}, data: new PassThrough()})
+        mockedPipeline.mockResolvedValueOnce(undefined)
+
+        const downloadFile = downloader.getDownloadFile(file, path.join('qbittorrent', 'Movie'))
+        downloadFile.startDownload();
+        await new Promise((resolve) => setTimeout(resolve, 100))
+
+        expect(mockedFs.mkdirSync).toHaveBeenCalledWith(path.join('downloadFolder', 'qbittorrent', 'Movie'), {recursive: true})
+        expect(mockedFs.createWriteStream).toHaveBeenLastCalledWith(path.join('downloadFolder', 'qbittorrent', 'Movie', 'movie.mkv'))
+    })
+
+    test('getDownloadFile outside of the download folder', () => {
+        const file: File = mock<File>();
+        // @ts-ignore
+        file.filename = 'movie.mkv'
+
+        const downloadFile = downloader.getDownloadFile(file, path.join('..', 'outside'))
+        // @ts-ignore
+        const mockedEventEmitter = downloadFile.eventEmitter;
+
+        downloadFile.startDownload();
+
+        // @ts-ignore
+        expect(mockedEventEmitter.emit).toHaveBeenCalledWith(DownloadEvent.ERROR, expect.objectContaining({
+            message: expect.stringContaining('is outside of the download folder')
+        }))
     })
 
     test('close', () => {

@@ -1,6 +1,6 @@
 import WatcherInterface, {WatcherType} from "./watcher-interface";
 import Service from "../dependency-injection/decorator/service";
-import {ServiceParamType} from "../dependency-injection/param-provider";
+import {ServiceParamFilters, ServiceParamType} from "../dependency-injection/param-provider";
 import {ServiceLabel} from "../dependency-injection/app-container";
 import TorrentQueue from "../torrent/torrent-queue";
 import Container from "../dependency-injection/container";
@@ -9,9 +9,10 @@ import Container from "../dependency-injection/container";
     WatcherStrategy.name,
     [
         {
-            id: 'WATCHER_SERVICE',
+            id: 'WATCHER_SERVICES',
             type: ServiceParamType.ENVIRONMENT_VARIABLE,
-            default: WatcherType.FILESYSTEM
+            filter: ServiceParamFilters.SPLIT_COMMA_SEPARATOR,
+            default: [WatcherType.FILESYSTEM]
         },
         {
             id: ServiceLabel.WATCHER,
@@ -20,27 +21,39 @@ import Container from "../dependency-injection/container";
     ]
 )
 export default class WatcherStrategy implements WatcherInterface {
-    private watcherType: string
+    private watcherList: string[]
     private watcherContainer: Container
 
-    constructor(watcherType: string, watcherContainer: Container) {
-        this.watcherType = watcherType;
+    constructor(watcherList: string[], watcherContainer: Container) {
+        this.watcherList = watcherList.map(watcherName => watcherName.trim()).filter(watcherName => '' !== watcherName);
         this.watcherContainer = watcherContainer;
     }
 
+    private getWatchers(): WatcherInterface[] {
+        return this.watcherList.map(watcherName => {
+            const watcher = this.watcherContainer.get(watcherName);
+
+            if (null === watcher) {
+                throw new Error(`The watcher "${watcherName}" does not exist (available: ${Object.values(WatcherType).join(', ')})`);
+            }
+
+            return watcher;
+        });
+    }
+
     initialize(torrentQueue: TorrentQueue): void {
-        this.watcherContainer.get(this.watcherType).initialize(torrentQueue);
+        this.getWatchers().forEach(watcher => watcher.initialize(torrentQueue));
     }
 
     start(torrentQueue: TorrentQueue): void {
-        this.watcherContainer.get(this.watcherType).start(torrentQueue);
+        this.getWatchers().forEach(watcher => watcher.start(torrentQueue));
     }
 
     stop(): void {
-        this.watcherContainer.get(this.watcherType).stop();
+        this.getWatchers().forEach(watcher => watcher.stop());
     }
 
     close(): void {
-        this.watcherContainer.get(this.watcherType).close();
+        this.getWatchers().forEach(watcher => watcher.close());
     }
 }

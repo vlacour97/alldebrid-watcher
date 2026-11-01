@@ -86,7 +86,7 @@ describe(CachedQnapClient.name, () => {
                 }
             }
         )
-        expect(mockedAxios.get).toBeCalledTimes(2);
+        expect(mockedAxios.get).toHaveBeenCalledTimes(2);
     })
 
     test('query one task', async () => {
@@ -149,6 +149,6 @@ describe(CachedQnapClient.name, () => {
                 }
             }
         )
-        expect(mockedAxios.get).toBeCalledTimes(2);
+        expect(mockedAxios.get).toHaveBeenCalledTimes(2);
     })
 })

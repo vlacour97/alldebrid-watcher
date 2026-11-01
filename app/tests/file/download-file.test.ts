@@ -43,6 +43,6 @@ describe(DownloadFile.name, () => {
         lastOnListener()
 
         expect(eventEmitter.on).toHaveBeenCalledWith(DownloadEvent.START_DOWNLOAD, expect.anything());
-        expect(callable).toBeCalled();
+        expect(callable).toHaveBeenCalled();
     })
 })

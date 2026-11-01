@@ -1,4 +1,5 @@
 import FilesystemWatcher from "./watcher/filesystem-watcher";
+import QbittorrentWatcher from "./watcher/qbittorrent-watcher";
 import AllDebridDebrider from "./debrider/all-debrid-debrider";
 import FilesystemDownloader from "./downloader/filesystem-downloader";
 import PushoverNotifier from "./notifier/pushover-notifier";
@@ -12,7 +13,8 @@ import WebhookNotifier from "./notifier/webhook-notifier";
 
 const services = {
     watchers: {
-        FilesystemWatcher
+        FilesystemWatcher,
+        QbittorrentWatcher
     },
     debrider: {
         AllDebridDebrider

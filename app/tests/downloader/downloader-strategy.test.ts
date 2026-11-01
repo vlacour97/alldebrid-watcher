@@ -37,7 +37,7 @@ describe(DownloaderStrategy.name, () => {
         const downloadFile = downloader.getDownloadFile(file);
 
         expect(container.get).toHaveBeenCalledWith('toto');
-        expect(subDownloader.getDownloadFile).toHaveBeenCalledWith(file)
+        expect(subDownloader.getDownloadFile).toHaveBeenCalledWith(file, null)
         expect(downloadFile).toEqual(expectedDownloadFile)
     })
 

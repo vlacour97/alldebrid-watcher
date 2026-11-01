@@ -1,7 +1,8 @@
 import TorrentQueue from "../torrent/torrent-queue";
 
 export enum WatcherType {
-    FILESYSTEM = 'filesystem'
+    FILESYSTEM = 'filesystem',
+    QBITTORRENT = 'qbittorrent'
 }
 
 export default interface WatcherInterface {

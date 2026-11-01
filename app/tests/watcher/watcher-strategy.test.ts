@@ -11,7 +11,7 @@ describe(WatcherStrategy.name, () => {
 
     beforeEach(() => {
         container = mock<Container>();
-        watcher = new WatcherStrategy('toto', container)
+        watcher = new WatcherStrategy(['toto'], container)
     })
 
     test('initialize', () => {
@@ -47,6 +47,28 @@ describe(WatcherStrategy.name, () => {
 
         expect(container.get).toHaveBeenCalledWith('toto');
         expect(subWatcher.stop).toHaveBeenCalled()
+    })
+
+    test('multiple watchers', () => {
+        const subWatcher1: WatcherInterface = mock<WatcherInterface>();
+        const subWatcher2: WatcherInterface = mock<WatcherInterface>();
+        const torrentQueue: TorrentQueue = mock<TorrentQueue>();
+
+        watcher = new WatcherStrategy(['filesystem', ' qbittorrent', ''], container)
+        jest.spyOn(container, 'get').mockImplementation((name: string) => 'filesystem' === name ? subWatcher1 : subWatcher2)
+
+        watcher.start(torrentQueue);
+
+        expect(container.get).toHaveBeenCalledWith('filesystem');
+        expect(container.get).toHaveBeenCalledWith('qbittorrent');
+        expect(subWatcher1.start).toHaveBeenCalledWith(torrentQueue)
+        expect(subWatcher2.start).toHaveBeenCalledWith(torrentQueue)
+    })
+
+    test('unknown watcher', () => {
+        jest.spyOn(container, 'get').mockReturnValue(null)
+
+        expect(() => watcher.initialize(mock<TorrentQueue>())).toThrow('The watcher "toto" does not exist');
     })
 
     test('close', () => {

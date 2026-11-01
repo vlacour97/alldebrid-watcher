@@ -6,6 +6,7 @@ import Debrider from "./decorator/debrider";
 import {ServiceParamFilters, ServiceParamType} from "../dependency-injection/param-provider";
 import AllDebridClient, {MagnetType, UnlockFile} from "./all-debrid/all-debrid-client";
 import TorrentQueue, {TorrentQueueEvent} from "../torrent/torrent-queue";
+import path from "path";
 
 @Debrider(
     DebriderType.ALL_DEBRID,
@@ -53,6 +54,7 @@ export default class AllDebridDebrider implements DebriderInterface {
             if (undefined !== this.magnetMapping[torrent.uuid]) {
                 if (this.clearMagnetAfterDownload) {
                     this.client.removeMagnet(this.magnetMapping[torrent.uuid])
+                        .catch((error: Error) => console.error(`Unable to remove the magnet of "${torrent.name}": ${error.message}`))
                 }
                 delete this.magnetMapping[torrent.uuid];
             }
@@ -60,16 +62,12 @@ export default class AllDebridDebrider implements DebriderInterface {
         })
     }
 
-    private async putTorrent(torrent: Torrent): Promise<null|number> {
-        let torrentId: number
-
+    private async putTorrent(torrent: Torrent): Promise<number> {
         if (null !== torrent.file) {
-            torrentId = await this.client.putTorrentFile(torrent.file.buffer, torrent.file.fileName)
-        } else {
-            torrentId = await this.client.putMagnet(torrent.magnet)
+            return this.client.putTorrentFile(torrent.file.buffer, path.basename(torrent.file.fileName))
         }
 
-        return torrentId
+        return this.client.putMagnet(torrent.magnet)
     }
 
     private filterLinks (links: MagnetType[]): string[] {
@@ -77,37 +75,42 @@ export default class AllDebridDebrider implements DebriderInterface {
             return links.map(data => data.link)
         } else {
             return links.filter(data => {
-                return data.filename.match(new RegExp('\\.(' + this.authorizedExtensions.join('|') + ')$'))
+                const extension = path.extname(data.filename).slice(1).toLowerCase()
+
+                return this.authorizedExtensions.some(authorized => authorized.trim().toLowerCase() === extension)
             }).map(data => data.link)
         }
     }
 
-    getDebridedFiles(torrent: Torrent): Promise<FileList> {
-        return new Promise(async (resolve) => {
-            const magnetId = await this.putTorrent(torrent);
+    async getDebridedFiles(torrent: Torrent): Promise<FileList> {
+        const magnetId = await this.putTorrent(torrent);
 
-            let torrentLinks: MagnetType[]|null = null;
+        // Registered before polling so the magnet is cleaned even if the debrid fails
+        this.magnetMapping[torrent.uuid] = magnetId;
 
-            while (null === torrentLinks) {
-                torrentLinks = await this.client.getTorrentLinks(magnetId);
+        let torrentLinks: MagnetType[]|null = await this.client.getTorrentLinks(magnetId);
 
-                await new Promise(resolve => setTimeout(resolve, 1000));
-            }
+        while (null === torrentLinks) {
+            await new Promise(resolve => setTimeout(resolve, 1000));
 
-            const links: string[] = this.filterLinks(torrentLinks);
+            torrentLinks = await this.client.getTorrentLinks(magnetId);
+        }
 
-            const files = new FileList();
+        const links: string[] = this.filterLinks(torrentLinks);
 
-            for (const link of links) {
-                const unlockFile: UnlockFile = await this.client.getUnlockFile(link);
+        if (0 === links.length) {
+            throw new Error(`No debrided file of "${torrent.name}" matches the authorized extensions`)
+        }
 
-                files.add(new File(unlockFile.link, unlockFile.filename));
-            }
+        const files = new FileList();
 
-            this.magnetMapping[torrent.uuid] = magnetId;
+        for (const link of links) {
+            const unlockFile: UnlockFile = await this.client.getUnlockFile(link);
 
-            resolve(files);
-        })
+            files.add(new File(unlockFile.link, unlockFile.filename));
+        }
+
+        return files;
     }
 
     close(): void {

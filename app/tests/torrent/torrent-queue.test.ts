@@ -1,8 +1,8 @@
-import {beforeEach, describe, expect, test} from "@jest/globals";
+import {beforeEach, describe, expect, jest, test} from "@jest/globals";
 import {mock} from "jest-mock-extended";
 import TorrentList from "../../src/torrent/torrent-list";
 import Torrent from "../../src/torrent/torrent";
-import TorrentQueue from "../../src/torrent/torrent-queue";
+import TorrentQueue, {TorrentQueueEvent} from "../../src/torrent/torrent-queue";
 
 describe(TorrentQueue.name, () => {
     let torrentQueue: TorrentQueue;
@@ -36,6 +36,16 @@ describe(TorrentQueue.name, () => {
         expect(torrentQueue.pull()).toStrictEqual(torrent1);
         expect(torrentQueue.pull()).toStrictEqual(torrent2);
         expect(torrentQueue.pull()).toStrictEqual(torrent3);
+    })
+
+    test('pull on empty queue', () => {
+        const torrentQueue = new TorrentQueue();
+        const onPull = jest.fn()
+
+        torrentQueue.on(TorrentQueueEvent.PULL, onPull)
+
+        expect(torrentQueue.pull()).toBeNull()
+        expect(onPull).not.toHaveBeenCalled()
     })
 
     test('evacuate', () => {

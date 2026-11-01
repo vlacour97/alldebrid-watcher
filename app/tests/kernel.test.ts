@@ -36,11 +36,11 @@ describe(Kernel.name, () => {
 
         kernel.init();
 
-        expect(debrider.initialize).toBeCalled();
-        expect(downloader.initialize).toBeCalled();
-        expect(watcher.initialize).toBeCalled();
-        expect(notifier.initialize).toBeCalled();
-        expect(process.on).toBeCalledWith('SIGINT', expect.anything());
+        expect(debrider.initialize).toHaveBeenCalled();
+        expect(downloader.initialize).toHaveBeenCalled();
+        expect(watcher.initialize).toHaveBeenCalled();
+        expect(notifier.initialize).toHaveBeenCalled();
+        expect(process.on).toHaveBeenCalledWith('SIGINT', expect.anything());
     })
 
     test('boot', async () => {
@@ -81,17 +81,40 @@ describe(Kernel.name, () => {
         jest.advanceTimersByTime(1000);
         await Promise.resolve();
 
-        expect(notifier.notifyOnWatch).toBeCalledWith(torrent)
-        expect(notifier.notifyOnDebrid).toBeCalledWith(file)
-        expect(notifier.notifyOnDownloadStart).toBeCalledWith(downloadFile)
-        expect(notifier.notifyOnDownloadProgress).toBeCalledWith(downloadFile, 50)
-        expect(notifier.notifyOnDownloadError).toBeCalledWith(downloadFile, downloadError)
-        expect(notifier.notifyOnDownloadDone).toBeCalledWith(downloadFile)
-        expect(downloadFile.startDownload).toBeCalled()
+        expect(notifier.notifyOnWatch).toHaveBeenCalledWith(torrent)
+        expect(notifier.notifyOnDebrid).toHaveBeenCalledWith(file)
+        expect(notifier.notifyOnDownloadStart).toHaveBeenCalledWith(downloadFile)
+        expect(notifier.notifyOnDownloadProgress).toHaveBeenCalledWith(downloadFile, 50)
+        expect(notifier.notifyOnDownloadError).toHaveBeenCalledWith(downloadFile, downloadError)
+        expect(notifier.notifyOnDownloadDone).toHaveBeenCalledWith(downloadFile)
+        expect(downloadFile.startDownload).toHaveBeenCalled()
         expect(downloadFile.on).toHaveBeenNthCalledWith(1, DownloadEvent.START_DOWNLOAD, expect.anything())
         expect(downloadFile.on).toHaveBeenNthCalledWith(2, DownloadEvent.PROGRESS, expect.anything())
         expect(downloadFile.on).toHaveBeenNthCalledWith(3, DownloadEvent.ERROR, expect.anything())
         expect(downloadFile.on).toHaveBeenNthCalledWith(4, DownloadEvent.DONE, expect.anything())
+    })
+
+    test('boot with debrid error', async () => {
+        const torrent: Torrent = mock<Torrent>();
+        const debridError = new Error('debrid error')
+        let torrentQueue: TorrentQueue
+
+        watcher.start = (queue: TorrentQueue) => {
+            torrentQueue = queue
+            jest.spyOn(queue, 'evacuate')
+            queue.push(new TorrentList([torrent]))
+        }
+        debrider.getDebridedFiles = () => Promise.reject(debridError)
+
+        kernel.boot();
+
+        jest.advanceTimersByTime(1000);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(notifier.notifyOnTorrentError).toHaveBeenCalledWith(torrent, expect.any(FileList), debridError)
+        expect(torrentQueue.evacuate).toHaveBeenCalledWith(torrent)
+        expect(downloader.getDownloadFile).not.toHaveBeenCalled()
     })
 
     test('exit', () => {
@@ -101,10 +124,10 @@ describe(Kernel.name, () => {
             kernel.onExit();
         }).toThrow()
 
-        expect(debrider.close).toBeCalled();
-        expect(downloader.close).toBeCalled();
-        expect(watcher.close).toBeCalled();
-        expect(notifier.close).toBeCalled();
-        expect(process.exit).toBeCalled();
+        expect(debrider.close).toHaveBeenCalled();
+        expect(downloader.close).toHaveBeenCalled();
+        expect(watcher.close).toHaveBeenCalled();
+        expect(notifier.close).toHaveBeenCalled();
+        expect(process.exit).toHaveBeenCalled();
     })
 })

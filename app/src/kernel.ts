@@ -12,6 +12,7 @@ import NotifierInterface from "./notifier/notifier-interface";
 import File from "./file/file";
 import {DownloadEvent, DownloadFile} from "./file/download-file";
 import TorrentQueue from "./torrent/torrent-queue";
+import FileList from "./file/file-list";
 
 services.load()
 
@@ -76,21 +77,34 @@ export default class Kernel {
             if (null !== torrent) {
                 this.notifier.notifyOnWatch(torrent)
 
-                const files = await this.debrider.getDebridedFiles(torrent)
-                const filesTreatmentPromises: Promise<void>[] = [];
+                let files: FileList
+                try {
+                    files = await this.debrider.getDebridedFiles(torrent)
+                } catch (error) {
+                    this.notifier.notifyOnTorrentError(torrent, new FileList(), error as Error);
+                    this.torrentQueue.fail(torrent, error as Error);
+                    return;
+                }
 
-                files.forEach((file: File) => {
+                const filesTreatmentPromises: Promise<void>[] = [];
+                const filesProgress: number[] = files.map(() => 0);
+
+                files.forEach((file: File, index: number) => {
                     this.notifier.notifyOnDebrid(file)
 
                     filesTreatmentPromises.push(new Promise((resolve, reject) => {
-                        const downloadFile = this.downloader.getDownloadFile(file);
+                        const downloadFile = this.downloader.getDownloadFile(file, torrent.downloadDirectory);
                         downloadFile.on(
                             DownloadEvent.START_DOWNLOAD,
                             (downloadFile: DownloadFile) => this.notifier.notifyOnDownloadStart(downloadFile)
                         )
                         downloadFile.on(
                             DownloadEvent.PROGRESS,
-                            (downloadFile: DownloadFile, progress: number) => this.notifier.notifyOnDownloadProgress(downloadFile, progress)
+                            (downloadFile: DownloadFile, progress: number) => {
+                                this.notifier.notifyOnDownloadProgress(downloadFile, progress);
+                                filesProgress[index] = progress;
+                                this.torrentQueue.progress(torrent, filesProgress.reduce((sum, value) => sum + value, 0) / filesProgress.length);
+                            }
                         )
                         downloadFile.on(
                             DownloadEvent.ERROR,
@@ -114,11 +128,11 @@ export default class Kernel {
                 Promise.all(filesTreatmentPromises)
                     .then(() => {
                         this.notifier.notifyOnTorrentDone(torrent, files);
-                        this.torrentQueue.evacuate(torrent);
+                        this.torrentQueue.complete(torrent, files);
                     })
                     .catch((error) => {
                         this.notifier.notifyOnTorrentError(torrent, files, error);
-                        this.torrentQueue.evacuate(torrent);
+                        this.torrentQueue.fail(torrent, error);
                     })
             }
         }, this.loopDuration)

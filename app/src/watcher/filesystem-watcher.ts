@@ -27,6 +27,8 @@ import {ServiceParamFilters, ServiceParamType} from "../dependency-injection/par
 )
 export default class FilesystemWatcher implements WatcherInterface {
     private watcher: FSWatcher
+    // Other watchers may push torrents in the same queue: only the ones found here are removed
+    private readonly watchedTorrents: Set<string> = new Set()
 
     constructor(
         private readonly torrentPath: string,
@@ -41,6 +43,10 @@ export default class FilesystemWatcher implements WatcherInterface {
 
         if (this.removeAfterDownload) {
             torrentQueue.on(TorrentQueueEvent.EVACUATE, (torrent) => {
+                if (null === torrent.file || !this.watchedTorrents.delete(torrent.uuid)) {
+                    return;
+                }
+
                 fs.unlink(torrent.file.fileName, (err) => {
                     if (null !== err) {
                         console.error(err);
@@ -52,13 +58,17 @@ export default class FilesystemWatcher implements WatcherInterface {
 
     start(torrentQueue: TorrentQueue): void {
         this.watcher = watch(this.torrentPath, { recursive: true }, (event: any, name: string) => {
-            if (event === 'update' && name.match(/.torrent$/)) {
+            if (event === 'update' && name.match(/\.torrent$/i)) {
                 fs.readFile(name, (err, buffer) => {
                     if (err) {
-                        throw err;
+                        console.error(err);
+                        return;
                     }
 
-                    torrentQueue.push(new TorrentList([new Torrent(name, new TorrentFile(name, buffer))]))
+                    const torrent = new Torrent(name, new TorrentFile(name, buffer));
+
+                    this.watchedTorrents.add(torrent.uuid);
+                    torrentQueue.push(new TorrentList([torrent]))
                 })
             }
         })

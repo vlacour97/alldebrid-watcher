@@ -29,9 +29,9 @@ Monitors torrent files or magnets to be downloaded.
 
 Available Watchers:
 * **FileSystem**: Monitors a folder and downloads a torrent as soon as a file is dropped.
-* Coming soon
+* **qBittorrent**: Exposes the qBittorrent Web API, so the application can be added as a qBittorrent download client in Radarr, Sonarr, Lidarr... (see [Use with Radarr / Sonarr](#use-with-radarr--sonarr))
 
-> Only one watcher can be used at a time
+> **Multiple watchers can be used at the same time**
 
 ### Debriders
 
@@ -80,8 +80,8 @@ Available Notifiers:
 ### Prerequisites
 
 - A valid AllDebrid account with an [API key](https://alldebrid.fr/apikeys/)
-- Node.js
-- npm or yarn
+- Node.js 22 or later
+- npm
 
 ### Installation
 
@@ -91,17 +91,9 @@ Clone the Github repository on your machine using the following command:
 git clone https://github.com/vlacour97/alldebrid-watcher.git
 ```
 
-Install the dependencies using npm or yarn:
+Install the dependencies using npm (run it inside the `app` folder):
 ``` bash
-npm install ts-node -g
-npm install 
-```
-
-or
-
-``` bash
-yarn install ts-node -g
-yarn install 
+npm install
 ```
 
 ### Launch
@@ -110,16 +102,10 @@ Each service can be configured independently using [environment variables](#Conf
 
 #### Basic usage example
 
-Launch the application using npm or yarn:
+Launch the application using npm:
 
 ``` bash
 ALLDEBRID_TOKEN=allbredid-token  TORRENT_FOLDER=path/to/torrents DOWNLOAD_FOLDER=path/to/downloads npm run start
-```
-
-or
-
-``` bash
-ALLDEBRID_TOKEN=allbredid-token  TORRENT_FOLDER=path/to/torrents DOWNLOAD_FOLDER=path/to/downloads yarn start
 ```
 
 ## Use with Docker
@@ -146,9 +132,38 @@ The options used in this command are:
 -   `-v <path/to/downloads>:/app/downloads` : binds the local folder where downloaded files will be saved to the folder in the container where the application will save downloaded files
 
 
+## Use with Radarr / Sonarr
+
+The **qBittorrent** watcher mimics the qBittorrent Web API (v2) used by the *arr applications: they send their torrents and magnets to the application and follow the debrid and the download as with a real qBittorrent.
+
+1. Start the application with the qBittorrent watcher, for example with Docker:
+    ``` bash
+    docker run -p 8080:8080 -v path/to/downloads:/downloads -e ALLDEBRID_TOKEN=allbredid-token -e WATCHER_SERVICES=qbittorrent -e QBITTORRENT_USERNAME=admin -e QBITTORRENT_PASSWORD=change-me vlacour97/alldebrid-watcher
+    ```
+2. In Radarr, go to **Settings > Download Clients**, add a **qBittorrent** client and fill:
+    * **Host** / **Port**: address of the application and `QBITTORRENT_PORT` (8080 by default)
+    * **Username** / **Password**: `QBITTORRENT_USERNAME` / `QBITTORRENT_PASSWORD` (leave empty if no authentication is configured)
+    * **Category**: `radarr` (or any other name, it is created automatically)
+3. Downloaded files must be readable by Radarr: mount the same downloads folder in both containers (same path in both). If Radarr sees this folder under another path, use its **Remote Path Mappings**.
+
+How it works:
+* Torrents are identified by their info hash, computed from the torrent file or the magnet link.
+* Statuses reported to Radarr: `queuedDL` (waiting), `downloading` (debrid then download), `pausedUP` (done, ready to import) and `error` (debrid or download failed, the error is visible in the Radarr queue).
+* Seeding is done by AllDebrid: completed torrents can be removed by Radarr right after the import (**Remove Completed** option).
+* Each torrent is downloaded in its own folder, `qbittorrent/<torrent name>` in the `DOWNLOAD_FOLDER` of the [filesystem downloader](#filesystem-1): Radarr imports this folder, and removing a torrent with its files only deletes this folder. The torrents of the other watchers are still downloaded at the root of `DOWNLOAD_FOLDER`, so both watchers can be used together.
+
+Limitations:
+* Use it with the **filesystem** downloader: the files must be downloaded where Radarr can read them.
+* Torrents are kept in memory: after a restart, the torrents not yet imported are no longer listed, and must be imported manually.
+* Removing a torrent being debrided or downloaded does not stop it.
+
 ## Configuration
 
 ### Watcher
+
+| Environment Variable | Required ? | Default value | Available values | Description |
+| --- | --- |---------------| --- |--------------------------------|
+| WATCHER_SERVICES | No | filesystem | filesystem, qbittorrent | Choice of the watchers separated by a comma (example: filesystem,qbittorrent) |
 
 #### Filesystem
 
@@ -156,6 +171,15 @@ The options used in this command are:
 | --- | --- |---------------|-----------------------------------------------------|
 | TORRENT_FOLDER | No | /torrents     | Path to the folder containing the torrent files     |
 | REMOVE_TORRENT_AFTER_DOWNLOAD | No | false         | Determine if torrent must be removed after download |
+
+#### qBittorrent
+
+| Environment Variable | Required ? | Default value | Description |
+| --- | --- | --- | --- |
+| QBITTORRENT_HOST | No | 0.0.0.0 | Address on which the qBittorrent API listens |
+| QBITTORRENT_PORT | No | 8080 | Port on which the qBittorrent API listens |
+| QBITTORRENT_USERNAME | No | | Username asked to the clients. Authentication is disabled when username and password are empty |
+| QBITTORRENT_PASSWORD | No | | Password asked to the clients |
 
 ### Debrider
 

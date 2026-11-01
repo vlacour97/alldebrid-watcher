@@ -53,14 +53,12 @@ export default class QnapClient {
     }
 
     async login(): Promise<void> {
-        const qs = require('qs');
-
         const response = await axios.post(
             this.getUrl('/cgi-bin/authLogin.cgi'),
-            qs.stringify({
+            new URLSearchParams({
                 'user': this.username,
                 'plain_pwd': this.password
-            }),
+            }).toString(),
             {
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded'

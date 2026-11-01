@@ -43,7 +43,7 @@ describe('QnapDownloadStationDownloader', () => {
         jest.advanceTimersByTime(2000);
         await Promise.resolve();
 
-        expect(mockLogin).toBeCalledTimes(2);
+        expect(mockLogin).toHaveBeenCalledTimes(2);
     });
 
     it('should return a DownloadFile with correct properties', () => {

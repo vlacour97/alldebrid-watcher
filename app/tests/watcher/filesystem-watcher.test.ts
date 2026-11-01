@@ -27,6 +27,8 @@ describe(FilesystemWatcher.name, () => {
         mockedFs.existsSync.mockReturnValue(false);
 
         watcher.initialize(torrentQueue);
+        // @ts-ignore
+        watcher.watchedTorrents.add(torrent.uuid);
 
         torrentQueue.push(torrents);
         torrentQueue.pull();
@@ -35,6 +37,21 @@ describe(FilesystemWatcher.name, () => {
         expect(mockedFs.existsSync).toHaveBeenCalledWith('torrentPath');
         expect(mockedFs.mkdirSync).toHaveBeenCalledWith('torrentPath');
         expect(mockedFs.unlink).toHaveBeenCalledWith('filename', expect.any(Function));
+    })
+
+    test('do not delete torrents of other watchers', () => {
+        const mockedFs = fs as jest.Mocked<typeof fs>;
+        const torrentQueue = new TorrentQueue();
+        const torrent = new Torrent('name', new TorrentFile('other.torrent', mock<Buffer>()));
+
+        mockedFs.unlink.mockClear();
+        watcher.initialize(torrentQueue);
+
+        torrentQueue.push(new TorrentList([torrent]));
+        torrentQueue.pull();
+        torrentQueue.evacuate(torrent);
+
+        expect(mockedFs.unlink).not.toHaveBeenCalled();
     })
 
     test('delete torrent with error', () => {
@@ -52,6 +69,8 @@ describe(FilesystemWatcher.name, () => {
         });
 
         watcher.initialize(torrentQueue);
+        // @ts-ignore
+        watcher.watchedTorrents.add(torrent.uuid);
 
         torrentQueue.push(torrents);
         torrentQueue.pull();
@@ -109,7 +128,12 @@ describe(FilesystemWatcher.name, () => {
             callback(mock<ErrnoException>(), buffer)
         })
 
-        expect(() => {watcher.start(torrentQueue)}).toThrow();
+        const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+
+        expect(() => {watcher.start(torrentQueue)}).not.toThrow();
+        expect(consoleError).toHaveBeenCalled();
+        expect(torrentQueue.push).not.toHaveBeenCalled();
+        consoleError.mockRestore();
     })
 
     test('stop', () => {

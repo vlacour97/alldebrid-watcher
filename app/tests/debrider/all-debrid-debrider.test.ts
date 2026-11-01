@@ -16,6 +16,7 @@ describe(AllDebridDebrider, () => {
 
     beforeEach(() => {
         client = mock<AllDebridClient>();
+        jest.spyOn(client, 'removeMagnet').mockResolvedValue(undefined);
         torrentQueue = new TorrentQueue();
         debrider = new AllDebridDebrider('token', ['mkv', 'avi'], true, client)
     })
@@ -115,7 +116,7 @@ describe(AllDebridDebrider, () => {
         torrentQueue.evacuate(torrent);
 
         expect(client).toHaveProperty('apiKey', 'token')
-        expect(client.removeMagnet).not.toBeCalled()
+        expect(client.removeMagnet).not.toHaveBeenCalled()
     })
 
     test('getDebridedFiles (torrent file matched)', async () => {
@@ -322,6 +323,66 @@ describe(AllDebridDebrider, () => {
         expect(client.putMagnet).toHaveBeenCalledWith('magnet')
         expect(client.getTorrentLinks).toHaveBeenCalledWith(12)
         expect(client.getUnlockFile).toHaveBeenCalledWith('http://example.com/brided/file.mkv')
+    })
+
+    test('getDebridedFiles (wait for magnet to be ready)', async () => {
+        const torrent: Torrent = mock<Torrent>()
+
+        // @ts-ignore
+        torrent.magnet = 'magnet';
+        // @ts-ignore
+        torrent.file = null;
+
+        jest.spyOn(client, 'putMagnet').mockResolvedValue(12)
+        jest.spyOn(client, 'getTorrentLinks')
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce([{link: 'http://example.com/brided/FILE.MKV', filename: 'FILE.MKV', size: 1324}])
+        jest.spyOn(client, 'getUnlockFile').mockResolvedValue({link: 'http://example.com/debrided/FILE.MKV', filename: 'FILE.MKV'})
+
+        const files: FileList = await debrider.getDebridedFiles(torrent);
+
+        expect(files).toHaveLength(1);
+        expect(client.getTorrentLinks).toHaveBeenCalledTimes(2)
+    })
+
+    test('getDebridedFiles (no file matches the authorized extensions)', async () => {
+        const torrent: Torrent = mock<Torrent>()
+
+        // @ts-ignore
+        torrent.name = 'torrent';
+        // @ts-ignore
+        torrent.magnet = 'magnet';
+        // @ts-ignore
+        torrent.file = null;
+
+        jest.spyOn(client, 'putMagnet').mockResolvedValue(12)
+        jest.spyOn(client, 'getTorrentLinks').mockResolvedValue([{link: 'http://example.com/brided/file.mkv.png', filename: 'file.mkv.png', size: 14}])
+
+        await expect(debrider.getDebridedFiles(torrent))
+            .rejects.toThrow('No debrided file of "torrent" matches the authorized extensions');
+        expect(client.getUnlockFile).not.toHaveBeenCalled()
+    })
+
+    test('getDebridedFiles (upload error is propagated and the magnet is cleaned)', async () => {
+        const torrent: Torrent = mock<Torrent>()
+
+        // @ts-ignore
+        torrent.uuid = 'b0b98593-7f1e-4aa3-884e-b230f94cf199';
+        // @ts-ignore
+        torrent.magnet = 'magnet';
+        // @ts-ignore
+        torrent.file = null;
+
+        jest.spyOn(client, 'putMagnet').mockResolvedValue(12)
+        jest.spyOn(client, 'getTorrentLinks').mockRejectedValue(new Error('magnet error'))
+
+        debrider.initialize(torrentQueue)
+
+        await expect(debrider.getDebridedFiles(torrent)).rejects.toThrow('magnet error');
+
+        torrentQueue.evacuate(torrent);
+
+        expect(client.removeMagnet).toHaveBeenCalledWith(12)
     })
 
     test('close', () => {
